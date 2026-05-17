@@ -6,6 +6,152 @@ This document captures the research that informed the technical choices in
 `plan.md`. It does not repeat the WHAT/WHY in the spec; it explains the HOW
 decisions and the alternatives rejected.
 
+## 0. Webority baseline (the one we are explicitly beating)
+
+The pilot tenant's collaborator showed Webority Technologies' demo
+procurement portal at `demo.webority.com` /
+`webority-portal.webority.com/dashboard` as the reference we should
+exceed. Captured from authenticated screenshots on 2026-05-17.
+
+**Entire navigation surface** (three menu items):
+
+- Dashboard
+- Purchase Order
+- Follow Up Tracker
+
+**Dashboard composition**:
+
+1. KPI tile strip: Active POs, Confirmed, At Risk / Delayed, Cannot
+   Deliver, Delivered.
+2. KPI tile strip: Total Procurement Spend, Follow-Ups Sent, Response
+   Rate, Follow-Ups Due.
+3. Charts: PO Status Distribution + Spend by Vendor (₹).
+4. Alert banner: "N follow-up emails due today or overdue" with a CTA.
+5. Auto-scheduler status: "follow-ups sent at 9:00 AM daily" + count
+   sent today.
+6. Insights & Alerts list with per-PO call-outs (e.g., "QMS-PO-003 —
+   Sharma Interiors cannot deliver. Action required") and per-row
+   View buttons.
+
+**PO Create screen** (the only "AI" surface in their product):
+
+- Split-screen layout: form on the left, "Live Preview" of the rendered
+  PO PDF on the right, updating as the user types ("Updates as you
+  type"). Good UX worth matching.
+- "Upload Vendor Quotation PDF" dropzone with a single
+  **AI Auto-fill** button. Constraint surfaced inline: "Text-based PDFs
+  only · All fields remain fully editable after import" — i.e., no
+  OCR or vision pipeline, so any image PDF is unsupported.
+- Adjacent **Add AI Key** button — they ship a Bring-Your-Own-LLM-Key
+  model, presumably because they cannot run inference economically at
+  their scale.
+- Form sections: Upload Quotation → Vendor Selection → PO Details
+  (Site Name dropdown, Delivery Date, Ship-to Address) → Line Items
+  (Item dropdown, Description, + Add Row) → **Additional Charges as
+  composable quick-add chips** (Freight & FWD, Loading / Unloading,
+  Installation [GST tagged], Packing & Forwarding, Transportation,
+  custom) → Order Summary.
+- Tax model is **GST @ 18% hardcoded**, not HSN-driven. A real gap —
+  Indian GST varies by HSN.
+- Generated PO PDF: registered company header with GSTIN, DELIVERY
+  DETAILS table (Site / Delivery By / Ship To), Line Items (# /
+  Description / HSN / Qty), totals, and "Computer-generated · No
+  physical signature required" footer — correct Indian e-invoice
+  convention.
+
+**Recent PO row pattern** carries an inline "N / 4 FU" counter (e.g.,
+"3 / 4 FU") next to each PO showing follow-ups attempted, plus a
+status badge (Confirmed / At Risk / Cannot Deliver / Delivered) and
+the amount. Useful density.
+
+**What it does not have** (open ground for us):
+
+- No BOQ ingestion, no project hierarchy, no budget tracking.
+- No Vendor master surface, no GSTIN / MSME / KYC capture.
+- No RFQ, no Quotation versioning, no quote comparison, no
+  negotiation rounds.
+- No Approval workflow (single user, "Procurement Agent" role only).
+- No GRN, no three-way match, no Invoice, no Payment, no UTR capture.
+- No India-compliance surfaces beyond a hardcoded 18 % GST line and
+  a static GSTIN on the PO header. No IRN, no e-way, no TDS, no MSME
+  43B(h).
+- No WhatsApp integration; channel is email only (Outlook is the
+  adjacent open browser tab in every screenshot). Follow-ups are sent
+  as emails on a single 9:00 AM batch.
+- No agentic loop. The "auto-scheduler" is a daily cron, not a
+  per-PO cadence policy.
+- No HSN-driven tax computation; the form does not surface HSN as a
+  taxable axis.
+- No audit trail surface, no multi-tenant signals, no role / approval
+  configuration.
+- No AI beyond PDF auto-fill; no comparison intelligence, no
+  recommendation, no agents.
+
+**Additional observations from PO-list and Follow-Up Tracker pages**:
+
+- PO-list status filter chips: All / **Confirmed / Awaiting Reply / At
+  Risk / Delayed / Cannot Deliver / Delivered**. "Awaiting Reply" is
+  the explicit follow-up-in-flight state.
+- Site filter is "All Sites" — confirms shallow hierarchy (Site A/B/C
+  only), no project / floor / BOQ-line nesting. Our spec's
+  Project → Project Node → BOQ Line model is materially richer.
+- Follow-Up Tracker is its own module with KPI strip (TOTAL POs,
+  CONFIRMED, AWAITING REPLY, …) and a "N POs need follow-up" banner.
+
+**The "Date Simulator" panel — implementation tell**:
+
+The demo includes a Date Simulator with quick-add chips
+(+1d / +3d / +7d / +14d / +30d), a live preview of which follow-ups
+will fire on the simulated date, and an "Advance & Run Scheduler"
+button described as "Advances the app's clock and auto-sends all
+follow-up emails due on or before the selected date." This exposes
+how their engine works:
+
+- Fixed cadence: **maximum 5 follow-up attempts per PO**
+  (`FU1/5`, `FU2/5`, … `FU5/5`). No per-vendor-category SLA, no
+  adaptive cadence, no escalation policy distinct from "send another
+  email".
+- Single batch trigger: cron at 9:00 AM. No event-driven sends.
+- No intent parsing on inbound replies: status changes (Confirmed,
+  At Risk, Cannot Deliver) must be entered manually by the
+  coordinator, because email replies are not parsed.
+- No agent identity: the "Procurement Agent" role is a job title, not
+  an autonomous actor.
+
+This is the exact gap our US3 follow-up agent (FR-080…FR-083, tasks
+T130–T136) targets: per-vendor-category SLA, adaptive cadence
+keyed off conversation-window state, intent-classified inbound
+parsing on WhatsApp, suppression on milestone satisfaction,
+configurable escalation after N attempts, and an audit-distinguishable
+`agent:followup` actor.
+
+**UX patterns worth lifting** (folded into our spec / tasks):
+
+- Per-PO "Insights & Alerts" rows with specific entity references and
+  one-click View — better than a generic widget (US9 task T192).
+- A persistent primary-action CTA (e.g., "+ New PO") in the dashboard
+  header (US1 task T106 in our PO feature).
+- An "action banner" above the fold for the single most important
+  pending action (US9 task T192).
+- Inline "N / N FU" counter on each PO row (US9 task T192).
+- Split-screen Create-PO with live PDF preview (US1 tasks T058 / T106 —
+  made explicit by FR-040a in `spec.md`).
+- Composable Additional-Charges quick-add chips on PO create with a
+  GST-applicability flag per charge (FR-040a in `spec.md`).
+- Status filter chip set on the PO list, including an explicit
+  "Awaiting Reply" state (US9 task T192).
+- "Upcoming follow-ups" preview before triggering a send batch — the
+  *good* part of their Date Simulator, surfaced inside US3 task T135
+  (agent observability dashboard).
+
+**Conclusion**: Webority is a PO tracker plus a daily email reminder
+tool. Our scope (P1 alone) is an order of magnitude larger and
+addresses the actual coordinator job — BOQ-to-payment — with
+WhatsApp-native vendor channel, agentic follow-up, and Indian
+compliance. We do not need to copy any of their entity model; we
+should match or beat their dashboard density and the "specific entity,
+one-tap action" pattern.
+
 ## 1. Competitive landscape — chosen positioning
 
 | Bucket                            | Examples                                                | Why we are not them                                                                                                                            |

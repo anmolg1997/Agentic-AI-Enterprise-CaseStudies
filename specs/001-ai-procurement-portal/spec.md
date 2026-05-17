@@ -487,6 +487,16 @@ a human.
   tenant's branding template, populating HSN/SAC, GST breakup (CGST + SGST or
   IGST), delivery terms, payment terms, and Section-43B(h) MSME indicator
   where applicable.
+- **FR-040a**: The PO authoring surface MUST present a live-preview pane
+  alongside the input form, rendering the branded PO document as fields are
+  edited so users can confirm the final artefact without round-tripping
+  through PDF generation.
+- **FR-040b**: System MUST support composable, named additional-charge
+  components on a PO (e.g., Freight & Forwarding, Loading / Unloading,
+  Installation, Packing, Transportation, and tenant-defined custom charges)
+  added per PO line or per PO header, each carrying its own
+  GST-applicability flag and HSN/SAC where chargeable; totals MUST roll up
+  into the PO subtotal, GST breakup, and grand total.
 - **FR-041**: System MUST route POs for approval through tenant-configured
   rules (amount-based, category-based, project-based, or composite) with
   delegation chains and timeout escalation.
